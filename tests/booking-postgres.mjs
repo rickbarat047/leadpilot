@@ -101,7 +101,7 @@ const forced = await req('/api/appointments', {
     customer_name: 'QA PG ROLLBACK',
     lead_id: lead.data.id,
     service: 'Demo Service',
-    starts_at: new Date(Date.now() + 86400000).toISOString(),
+    starts_at: new Date(Date.now() + 7 * 86400000).toISOString(),
   },
 });
 check('forced booking failure returns error', forced.status >= 500, JSON.stringify(forced));
