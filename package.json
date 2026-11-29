@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "qa:mobile": "node ./tests/mobile-qa.mjs",
-    "qa:booking": "node ./tests/booking-e2e.mjs"
+    "qa:booking": "node ./tests/booking-e2e.mjs",
+    "qa:booking:postgres": "node ./tests/booking-postgres.mjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

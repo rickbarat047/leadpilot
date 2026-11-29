@@ -8,6 +8,17 @@ if (!/^http:\/\/(localhost|127\.0\.0\.1):3100$/.test(base)) {
   process.exit(2);
 }
 
+const databaseUrl = process.env.DATABASE_URL || '';
+const usingPostgres = /^postgres(ql)?:\/\//.test(databaseUrl);
+if (usingPostgres) {
+  let host = '';
+  try { host = new URL(databaseUrl).hostname; } catch { host = ''; }
+  if (!['localhost', '127.0.0.1', '::1'].includes(host)) {
+    console.error('REFUSED: DATABASE_URL must point to a local disposable PostgreSQL database');
+    process.exit(2);
+  }
+}
+
 let cookie = '';
 async function req(path, { method = 'GET', body, auth = true } = {}) {
   const res = await fetch(`${base}${path}`, {
@@ -64,7 +75,25 @@ function lastAiMessage(messages) {
 
 // Age the newest stored offer in the local disposable SQLite DB. This only
 // touches the sandbox demo database and never contacts production.
-function expireLatestOffer(conversationId) {
+async function expireLatestOffer(conversationId) {
+  if (usingPostgres) {
+    const { default: pg } = await import('pg');
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    try {
+      const { rows } = await client.query(
+        `SELECT id, meta_json FROM messages WHERE conversation_id=$1 AND sender='ai' AND meta_json LIKE '%slot_offer%' ORDER BY created_at DESC LIMIT 1`,
+        [conversationId],
+      );
+      if (!rows.length) throw new Error(`no stored offer for ${conversationId}`);
+      const offer = JSON.parse(rows[0].meta_json);
+      offer.createdAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+      await client.query('UPDATE messages SET meta_json=$1 WHERE id=$2', [JSON.stringify(offer), rows[0].id]);
+    } finally {
+      await client.end();
+    }
+    return;
+  }
   const db = new DatabaseSync('data/leadpilot.db');
   try {
     const rows = db.prepare(
@@ -261,10 +290,10 @@ checkSoft('no appointment from bare number without offer', (appointments.data?.a
 
 const expired = await createLead('QA Expired Offer', 'qa-expired@example.invalid');
 await offerFor(expired.conversationId, 90);
-expireLatestOffer(expired.conversationId);
+await expireLatestOffer(expired.conversationId);
 await assertNormalAiContinuation(expired.conversationId, 'What are your working hours?');
 
-expireLatestOffer(expired.conversationId);
+await expireLatestOffer(expired.conversationId);
 const beforeExpiredOffers = offerMessages(await messagesFor(expired.conversationId)).length;
 const expiredSelect = await req(`/api/conversations/${expired.conversationId}/messages`, {
   method: 'POST',
@@ -277,7 +306,7 @@ checkSoft(
   `${JSON.stringify(expiredSelect)} offers ${beforeExpiredOffers}->${afterExpiredOffers}`,
 );
 
-expireLatestOffer(expired.conversationId);
+await expireLatestOffer(expired.conversationId);
 await assertNormalAiContinuation(expired.conversationId, 'yes please');
 
 if (process.exitCode) console.error('BOOKING E2E FAILED');
