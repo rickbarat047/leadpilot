@@ -1,6 +1,6 @@
 # LeadPilot — Phase 1A Report: Business Hours & Availability
 
-**Status:** implemented and verified on branch `phase-1a-business-hours`; **not merged to `main`**; no production systems, environment variables, databases or live customer data were touched. Phase 1B was not started.
+**Status:** implemented and verified on branch `phase-1a-business-hours`; **merged to `main`** at `8e8c107d752573912fd1dc6c237abde145abf61a` together with Phase 1B. No production systems, environment variables, databases or live customer data were touched by those phases. Subsequent Phase 1B.5 added CI, Zod 4 and PostgreSQL runtime evidence; see `PRODUCTION.md`.
 
 ## 1. Original issue and root cause
 
@@ -63,7 +63,7 @@ Branch commits (oldest → newest): `8b0095f` (RED tests), `f21a454` (structured
 }
 ```
 
-Validation rules (zod): version must be `1`; timezone must be a valid IANA name (`Intl.DateTimeFormat` check); `status` is `configured` or `needs-configuration`; each weekday has an `open` boolean; an open day requires `HH:MM` `start`/`end` with `end > start`; a closed day cannot carry times. Zod 3 strips unknown keys rather than rejecting them. `normalizeBusinessHours()` maps any legacy/unstructured input to an explicit needs-configuration object without inventing availability, and keeps the original payload in `legacySummary`.
+Validation rules (zod): version must be `1`; timezone must be a valid IANA name (`Intl.DateTimeFormat` check); `status` is `configured` or `needs-configuration`; each weekday has an `open` boolean; an open day requires `HH:MM` `start`/`end` with `end > start`; a closed day cannot carry times. The schema was migrated to Zod 4.6.7 in Phase 1B.5 with regression tests; unknown keys are stripped rather than rejected. `normalizeBusinessHours()` maps any legacy/unstructured input to an explicit needs-configuration object without inventing availability, and keeps the original payload in `legacySummary`.
 
 Timezone default: the repository has no existing business timezone field; the only established model is `formatWhen()` in `src/lib/messaging.ts`, which assumes `Asia/Kolkata`. The structured model therefore stores an explicit IANA timezone and defaults migrated/unconfigured businesses to `Asia/Kolkata`, matching the product's existing India-first behavior. This is a timezone default only, never an invented opening hour.
 
@@ -106,7 +106,7 @@ Local Windows has no Node/npm; all checks ran in disposable Vercel Sandboxes (`n
 | `npm run build` | 0 | Next 14.2.5 compiled successfully, 58 static pages generated |
 | `QA_BASE=http://localhost:3100 npm run qa:mobile` | 0 | 10 PASS, all overflow 0 px (home, hamburger/nav, pricing, login, app, leads, automations, conversations, onboarding) |
 
-Safe local API check against the sandbox's own `next start` server (seeded demo data only, no email/WhatsApp). **Database backend: SQLite**, using the repository's default file database — `DATABASE_URL` was unset in the sandbox, so `src/lib/config.ts:5-6` selects `file:./data/leadpilot.db`; the earlier `no such function: GREATEST` error also confirmed SQLite. **No PostgreSQL runtime verification was performed**; the Postgres path was only checked by reading the schema and by the dialect-neutral SQL assertion described below.
+Safe local API check against the sandbox's own `next start` server (seeded demo data only, no email/WhatsApp). **Database backend: SQLite**, using the repository's default file database — `DATABASE_URL` was unset in the sandbox, so `src/lib/config.ts:5-6` selects `file:./data/leadpilot.db`; the earlier `no such function: GREATEST` error also confirmed SQLite. PostgreSQL runtime verification was not available during Phase 1A; Phase 1B.5 later added real PostgreSQL runtime evidence for the booking path and CI.
 
 This was a real HTTP → API → database round-trip: `POST /api/demo/seed` 200; login 200; PUT structured hours 200; GET returned the exact configured schedule; invalid hours (`20:00`→`10:00`) returned 400 `{"error":"Invalid input"}`; `GET /api/appointments/slots?days=7` returned `total=13` with slots only on 2026-11-30 (Mon) and 2026-12-02 (Wed), first slot `2026-11-30T04:30:00.000Z` (10:00 IST) — closed days produced no slots.
 
@@ -122,21 +122,21 @@ Errors encountered and resolved: (1) build initially failed with `Can't resolve 
 - Legacy hours are never parsed into structured hours: affected businesses are explicitly marked `needs-configuration` and must be edited in onboarding/settings. Any unrecognized payload (free text **or** the old day-keyed JSON arrays) is preserved verbatim in `legacySummary`; `planLegacyHoursMigration()` is unit-tested to prove no original value is dropped. A real DB round-trip remains covered only by the sandbox API check, because Vitest 2.1 cannot resolve Node 24's `node:sqlite` builtin.
 - Migration is one-per-process and value-based; it does not add a schema column or unique constraint. If a future deployment changes `hours_json` shape again, a new version/normalizer will be needed.
 - Final review findings were addressed after the first pass: legacy data-loss hazard (fixed at `005df57`), DST spring-forward gap and fractional `duration` (fixed at `0305f39`). Valid near-now slots are still rounded to the next whole hour, matching the pre-existing generator behavior.
-- No CI enforcement exists yet (no `.github/` workflows); the verification commands were run manually in a sandbox, not by an automated gate.
+- CI enforcement was added later in Phase 1B.5 (`.github/workflows/ci.yml`); during Phase 1A the verification commands were run manually in a sandbox.
 - Standalone `.mjs` check scripts were not run: several default to production or mutate demo data. No live email/WhatsApp/payment path was exercised.
 - The Vercel production site remains on the old deployment; this branch is not linked/deployed to Vercel in this phase.
 
 ## 10. Manual action required before deployment
 
-1. Review and merge/rebase the feature branch `phase-1a-business-hours` into `main` (or open a PR) when Phase 1A is approved.
+1. Phase 1A was merged to `main` together with Phase 1B at `8e8c107d752573912fd1dc6c237abde145abf61a`.
 2. After deployment, ask existing businesses with legacy free-text hours to configure weekdays in Settings → Opening hours (the system will show no invented availability until they do).
-3. If the project is connected to a PostgreSQL database later, actually verify the runtime migration and structured-hours round-trip there; this phase verified only SQLite at runtime. No bespoke SQL repair is expected for `hours_json`, but PostgreSQL execution is not yet evidenced.
-4. Add CI enforcement for `typecheck`, `test`, `build` and mobile QA before treating this as production-hardened (follow-up work, not part of Phase 1A).
+3. PostgreSQL runtime verification was completed in Phase 1B.5 via a disposable local PostgreSQL server and CI service container; the structured-hours round-trip is exercised as part of PostgreSQL booking QA.
+4. CI enforcement for `typecheck`, `test`, `build`, SQLite booking QA, mobile QA and PostgreSQL booking QA was added in Phase 1B.5.
 
 ## Acceptance assessment
 
 - Structured, validated hours: **met** (zod schema + API validation + UI mapping).
-- Existing records handled safely; both DB schemas consistent: **met** (TEXT column unchanged in both schema files; generic migration and dialect-neutral update). Runtime verification was SQLite only; PostgreSQL execution was not performed.
+- Existing records handled safely; both DB schemas consistent: **met** (TEXT column unchanged in both schema files; generic migration and dialect-neutral update). Runtime verification initially covered SQLite only; PostgreSQL runtime evidence was added in Phase 1B.5.
 - Owners can configure and save real hours: **met** (onboarding + settings, verified via local SQLite API round-trip).
 - Availability generated from hours: **met** (unit tests + local SQLite API slot check).
 - Regression tests, existing suite, typecheck, build: **met** (52/52 tests, typecheck exit 0, build exit 0).

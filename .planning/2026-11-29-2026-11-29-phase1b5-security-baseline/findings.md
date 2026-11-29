@@ -21,4 +21,16 @@
 - Zod usages are confined to `src/lib/validation.ts` and `src/lib/business-hours.ts` (47 matches); need regression tests before zod@4 migration.
 
 ## Decisions
-_TBD._
+- Upgraded to Next.js 16.4.6 / React 19.3.1 / TypeScript 5.9.3 / Playwright 1.65.1 / Vitest 5.1.2 / Zod 4.6.7. `eslint-config-next` was added at 16.4.6.
+- Migrated Next 16 async APIs: `cookies()` is awaited in `src/lib/auth.ts`; five dynamic route handlers across appointments, leads and conversations accept `params: Promise<{ id: string }>` and await it; `tsconfig.json` uses `react-jsx` and includes Next 16 generated types; `next-env.d.ts` references Next 16 route/param types.
+- Zod 4 changes: `z.record(z.string(), z.unknown())`, string issue codes (`code: 'custom'`) and `{ message: 'Unknown timezone' }` refine params; schema behavior is covered by `tests/zod-schemas.test.ts` (7 tests).
+- No npm overrides were needed. `npm audit` and `npm audit --omit=dev` both exit 0 with 0 vulnerabilities.
+
+## Implementation and verification evidence
+- Commits: `b764a27` plan; `9a01ed9` baseline audit + Zod regression tests; `11748f8` framework/tooling upgrade; `018793c` Next 16 migration fixes + regenerated lockfile; `fc60595` Zod 4 migration; `1752402` PostgreSQL booking QA harness; `b48057d` rollback probe date fix; `b23ab60` PostgreSQL notification dedup test; `cf98094` GitHub Actions CI.
+- Fresh local verification (portable Node 24.22.3 / npm 11.19.1): `npm ci` 0 (406 packages); `npm run typecheck` 0; `npm test` 0 — 15 files / 108 tests; `npm run build` 0 — Next 16.4.6, 57 static pages; `npm audit` 0; `npm audit --omit=dev` 0.
+- SQLite booking QA: `QA_BASE=http://localhost:3100 npm run qa:booking` 0 — 88 PASS, 0 fail.
+- PostgreSQL runtime: disposable local PostgreSQL 15.19 server, database `leadpilot`, real `db/schema.postgres.sql`; `DATABASE_URL=<local> npm run qa:booking:postgres` 0 — 95 PASS, 0 fail, including forced-failure rollback via trigger injection, concurrency, replay, durations, PATCH guards and ordinary-reply classification. Guarded `QA_POSTGRES_TESTS=1 npx vitest run tests/postgres-notifications.test.ts` 0 — 1 PASS on real PostgreSQL.
+- CI workflow `.github/workflows/ci.yml`: PRs targeting `main` and pushes to `main`; Node 24; npm cache; Playwright `--with-deps`; typecheck, unit tests, build, SQLite booking QA, mobile QA, PostgreSQL booking QA, PostgreSQL notification test and audits. Live GitHub Actions results are pending PR #3.
+- Turbopack emits two non-failing warnings about dynamic filesystem access in `src/lib/db.ts`; build still exits 0. No behavior change was made for these warnings.
+- No production database, credentials, environment variables, email, WhatsApp, payment integration or Vercel deployment was touched.

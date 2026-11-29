@@ -1,6 +1,6 @@
 # Phase 1B — Real Customer Appointment Booking Report
 
-Branch: `phase-1b-customer-booking` (from Phase 1A `e6ad1ea`). PR #1 (Phase 1A → main) remains open and unmerged; `main` was never modified. Phase 1C/1D not started.
+Branch: `phase-1b-customer-booking` (from Phase 1A `e6ad1ea`). Phase 1A and Phase 1B were merged to `main` at `8e8c107d752573912fd1dc6c237abde145abf61a`. Phase 1B.5 subsequently added dependency security fixes, CI and real PostgreSQL runtime evidence; see `PRODUCTION.md`. Phase 1C/1D not started.
 
 ## 1. Original booking gap and root cause
 
@@ -29,7 +29,7 @@ No external calls occur inside a transaction. Both paths serialize appointment c
 - PostgreSQL `FOR UPDATE` business-row lock serializes all booking paths for that business; conflict check and INSERT share one transaction client.
 - Overlap uses half-open intervals: `existing.starts_at < requested.ends_at AND existing.ends_at > requested.starts_at` for active (`booked`, `confirmed`) appointments. Adjacent bookings are allowed.
 - E2E verified a two-way race: exactly one winner, loser rejected as conflict.
-- **Limitation:** PostgreSQL runtime was not exercised (no disposable PG credentials); its transaction logic is typechecked but unverified at runtime. SQLite busy-timeout behavior was verified only for the tested concurrency level. No database-level exclusion constraint was added (would not be portable across both backends).
+- **Runtime evidence:** SQLite was verified during Phase 1B. PostgreSQL runtime was later verified in Phase 1B.5 against a disposable local PostgreSQL server using the real schema and HTTP booking service — see `npm run qa:booking:postgres` results below. No database-level exclusion constraint was added (would not be portable across both backends).
 
 ## 4. Slot-offer metadata structure
 
@@ -82,37 +82,39 @@ Final verification sandbox: `sbx_VBJ2ZEMOzPoJdnzBtdoy3vzVPF8i`, Node 24, final i
 | `QA_BASE=http://localhost:3100 npm run qa:booking` (RED at `a2bfff1`) | 1 | 3 new classification failures — consumed question, expired question, `yes please` on expired offer |
 | `npm run typecheck` | 0 | `tsc --noEmit` clean |
 | `npm test` | 0 | 14 files / **101 tests passed** |
-| `npm run build` | 0 | Next 14.2.5 compiled, 58 pages |
+| `npm run build` | 0 | Next 14.2.5 compiled, 58 pages (Phase 1B.5 later upgraded to Next 16.4.6) |
 | `QA_BASE=http://localhost:3100 npm run qa:booking` | 0 | **88 PASS**, 0 fail |
 | `QA_BASE=http://localhost:3100 npm run qa:mobile` | 0 | 10 PASS, 0 fail, 0 px overflow |
+| `DATABASE_URL=<local-postgres> npm run qa:booking:postgres` (Phase 1B.5) | 0 | **95 PASS**, 0 fail — real PostgreSQL schema + booking service |
+| `QA_POSTGRES_TESTS=1 DATABASE_URL=<local-postgres> npx vitest run tests/postgres-notifications.test.ts` (Phase 1B.5) | 0 | 1 PASS — notification claim deduplication on real PostgreSQL |
 
 RED→GREEN evidence: booking-core/transaction tests were watched failing before implementation; the JSON-string offer parse regression was watched failing at `31677ee` before its fix; the four independent-review regression suites were watched failing at `a730a93` before implementation and are green at final revision. The final classification regression was watched failing at `a2bfff1` in both the policy unit suite (8 failures) and the booking E2E (3 new failures), then green at `05f8e13` (17/17 policy tests, 101/101 unit tests, 88/88 booking checks). Earlier E2E failures were likewise reproduced and fixed: notes NOT NULL, undefined customer name in conflict payloads, array-as-single-parameter in `findConversationForLead()`, and wrong 409 mapping for past appointments. The E2E script refuses any `QA_BASE` other than `http://localhost:3100` or `http://127.0.0.1:3100` and uses only seeded demo data.
 
 ## 10. Database backends actually exercised
 
-- **SQLite:** exercised end-to-end (local file DB; no `DATABASE_URL` in sandbox env), including transaction commit/rollback paths via booking and conflict tests. The earlier Phase 1A report's SQLite-only caveat still applies.
-- **PostgreSQL:** not exercised at runtime. The sandbox had no `DATABASE_URL`/PG/POSTGRES env names and no `postgres`, `psql`, `pg_ctl`, `initdb` or `docker` binaries. The dedicated-client transaction code, `FOR UPDATE` lock, and `INSERT ... ON CONFLICT DO NOTHING RETURNING` claim are typechecked and build successfully, but runtime behavior remains unverified; no SQL string was substituted for a real database check.
+- **SQLite:** exercised end-to-end (local file DB; no `DATABASE_URL` in sandbox env), including transaction commit/rollback paths via booking and conflict tests.
+- **PostgreSQL:** exercised at runtime in Phase 1B.5 using a disposable local PostgreSQL 15 server. `qa:booking:postgres` applies the checked-in `db/schema.postgres.sql`, then drives the real booking service over local HTTP: successful booking, service durations (90/45 minutes), overlaps, concurrent races, offer replay, concurrent offer selections, PATCH guards, tenant-scoped API behavior and forced failure rollback. A guarded Vitest test verified notification claim deduplication with a real database. No production credential or database was used.
 
 ## 11. Known limitations
 
 - No reschedule/cancel/12-hour rule; no webhook security, AI provider replacement, billing, calendar integration or UI redesign (deferred to later phases).
-- PostgreSQL runtime unverified; no cross-backend parity test was run.
-- Vitest 2.1 cannot resolve Node 24 `node:sqlite`, so database round-trips are covered by the local E2E script rather than unit tests.
+- PostgreSQL runtime was verified on a disposable local server and in CI configuration, but no production database was touched.
+- Vitest 5.1.2 resolves Node 24 built-ins; guarded PostgreSQL tests still require an explicit `QA_POSTGRES_TESTS=1` plus a local `DATABASE_URL` so the normal suite never needs a database.
 - Offer TTL is one hour; stale offers are re-generated rather than held indefinitely. Offer replay is now rejected via atomic consumption, but a genuinely new enquiry after expiry gets a fresh offer.
 - Customer confirmation email may be queued/mocked depending on environment; no live delivery was exercised.
 - Reschedule/cancel, 12-hour status rules and owner change notifications remain Phase 1C work. `PATCH /api/appointments/[id]` now rejects `starts_at` changes and reactivation, but does not implement reschedule semantics.
 
 ## 12. Manual deployment requirements
 
-- Verify PostgreSQL booking transaction behavior with a disposable Neon/database instance before enabling PostgreSQL in production.
+- PostgreSQL booking behavior has been verified on a disposable local PostgreSQL instance; before enabling a production database, repeat `npm run qa:booking:postgres` against a non-production staging instance using its own credentials.
 - Run the same safe E2E/mobile scripts against a local/staging server after deployment; never against production.
 - Set `WEBHOOK_SECRET` and WhatsApp credentials only in later phases; no env changes were made here.
-- Confirm no Vercel production deployment was triggered by this branch (stacked PR is unmerged).
+- Confirm no Vercel production deployment was triggered by these branches (Phase 1B.5 PR #3 targets `main` and is not merged).
 
 ## 13. Remaining work for Phase 1C and Phase 1D
 
 - **Phase 1C:** reschedule/cancel handling, status transitions (including 12-hour rule), owner notifications for changes.
-- **Phase 1D:** inbound channel hardening (webhook secret/WhatsApp signature), real email reply processing, and CI enforcement of typecheck/tests/build/mobile QA.
+- **Phase 1D:** inbound channel hardening (webhook secret/WhatsApp signature) and real email reply processing. CI enforcement of typecheck/tests/build/mobile QA was added in Phase 1B.5.
 
 ## 14. Independent review fixes (final revisions)
 
@@ -133,8 +135,8 @@ The focused fix adds `detectSelectionIntent(input, offer)` to `src/lib/booking-c
 
 RED evidence: `a2bfff191695a762824c5921fdbcd4a5b61bce1a` — policy suite 17 tests / 8 failed; booking E2E failed on the three ordinary-reply cases. GREEN implementation: `05f8e13fc25c21ccbb461640575d82956ca3ab3a` — policy 17/17, full suite 101/101, booking E2E 88/88, mobile QA 10/10. New E2E cases cover consumed ordinary question, expired ordinary question, `yes please` on an expired offer, ambiguous `2 or 3`, a number-containing question, a bare number with no offer, expired genuine selection, and replay of consumed options 1 and 2.
 
-Implementation SHA: `05f8e13fc25c21ccbb461640575d82956ca3ab3a`. Documentation SHA: the final documentation commit at branch HEAD after this update is pushed (reported exactly in the final response and PR #2 description). PostgreSQL runtime remains unverified.
+Implementation SHA (final Phase 1B fix): `05f8e13fc25c21ccbb461640575d82956ca3ab3a`. Phase 1B.5 implementation SHA: `cf98094955e4d22373e1f6eaf2fbad787e5cc0d9`. Documentation SHA: the final documentation commit at branch HEAD after this update is pushed (reported exactly in the final response and PR #3 description). PostgreSQL runtime is verified on a disposable local server, not in production.
 
 ## Acceptance assessment
 
-Phase 1B's definition of done is met on SQLite with the PostgreSQL caveat above: customers can choose an offered slot, availability is revalidated in a serialized transaction, exactly one appointment is created, overlaps/races/duplicates are rejected, lead/conversation are updated, confirmations and owner notifications are post-commit only, and manual booking cannot bypass conflict protection. All reported commands were executed with the exact exit codes shown.
+Phase 1B's definition of done is met on SQLite and, after Phase 1B.5, on real PostgreSQL: customers can choose an offered slot, availability is revalidated in a serialized transaction, exactly one appointment is created, overlaps/races/duplicates are rejected, lead/conversation are updated, confirmations and owner notifications are post-commit only, and manual booking cannot bypass conflict protection. All reported commands were executed with the exact exit codes shown. This is engineering verification only — not a production-readiness claim.
