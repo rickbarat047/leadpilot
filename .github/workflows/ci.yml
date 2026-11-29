@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: leadpilot_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d leadpilot_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      CI: true
+      QA_BASE: http://localhost:3100
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Install Playwright browser dependencies
+        run: npx playwright install --with-deps chromium
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests (SQLite/no database)
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: SQLite booking QA and mobile QA
+        run: |
+          ./node_modules/.bin/next start -p 3100 > /tmp/sqlite-server.log 2>&1 &
+          SERVER_PID=$!
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:3100/ > /dev/null; then break; fi
+            sleep 1
+          done
+          npm run qa:booking
+          npm run qa:mobile
+          kill $SERVER_PID || true
+          wait $SERVER_PID || true
+
+      - name: PostgreSQL booking QA
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/leadpilot_test
+        run: |
+          ./node_modules/.bin/next start -p 3100 > /tmp/postgres-server.log 2>&1 &
+          SERVER_PID=$!
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:3100/ > /dev/null; then break; fi
+            sleep 1
+          done
+          npm run qa:booking:postgres
+          kill $SERVER_PID || true
+          wait $SERVER_PID || true
+
+      - name: PostgreSQL notification deduplication test
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/leadpilot_test
+          QA_POSTGRES_TESTS: '1'
+        run: npx vitest run tests/postgres-notifications.test.ts
+
+      - name: Dependency audit
+        run: |
+          npm audit
+          npm audit --omit=dev
