@@ -15,7 +15,7 @@
 |---|---|---|
 | `npm ci --no-audit --no-fund` | 0 | 406 packages (Node 24.22.3 / npm 11.19.1) |
 | `npm run typecheck` | 0 | clean |
-| `npm test` | 0 | 15 files / 108 tests |
+| `npm test` | 0 | 16 files / 109 tests (15 files / 108 passed, 1 file / 1 test skipped: real-PG notification test guarded by `QA_POSTGRES_TESTS`) |
 | `npm run build` | 0 | Next 16.4.6, 57 static pages |
 | `npm audit` | 0 | 0 vulnerabilities |
 | `npm audit --omit=dev` | 0 | 0 vulnerabilities |
