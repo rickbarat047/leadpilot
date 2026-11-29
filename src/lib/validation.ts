@@ -28,5 +28,5 @@ export const businessSchema = z.object({
   email: z.string().max(160).optional(),
   website: z.string().max(200).optional(),
   hours: businessHoursSchema.optional(),
-  settings: z.record(z.unknown()).optional(),
+  settings: z.record(z.string(), z.unknown()).optional(),
 });

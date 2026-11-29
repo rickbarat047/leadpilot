@@ -2,7 +2,26 @@
 
 Status legend: ✅ done · 🔄 in progress · ⛔ blocked on user input · ⬜ not started
 
-Last updated: 2026-11-06
+Last updated: 2026-11-29
+
+---
+
+## Phase 1B.5 — Engineering baseline (2026-11-29)
+
+Phase 1A (structured business hours) and Phase 1B (transaction-safe customer booking) are merged to `main` at `8e8c107d752573912fd1dc6c237abde145abf61a`. This section records the current engineering baseline; older verification counts below are historical and are superseded by the table here.
+
+| Area | Status | Evidence |
+|---|---|---|
+| Framework | Next.js **16.4.6** (Active LTS), React **19.3.1**, TypeScript **5.9.3**, Node **24.x** | `npm ls`; Vercel project Node version 24.x; Next support policy 16.x Active LTS |
+| Dependency audit | **0 vulnerabilities** (`npm audit` and `npm audit --omit=dev`) | Fresh local/sandbox audit after Zod 4 migration |
+| Automated CI | `.github/workflows/ci.yml` — PRs to `main` + pushes to `main`; Node 24; npm cache; typecheck, unit tests, build, SQLite booking QA, mobile QA, PostgreSQL booking QA, PostgreSQL notification dedup, audits | Workflow present; live GitHub Actions result pending PR #3 |
+| SQLite runtime | Verified with local disposable DB and local HTTP server | `qa:booking` — 88 PASS; `qa:mobile` — 10 PASS |
+| PostgreSQL runtime | Verified with a disposable local PostgreSQL 15 server, real schema `db/schema.postgres.sql`, real booking service through HTTP and real notification claims | `qa:booking:postgres` — 95 PASS; notification dedup test — 1 PASS |
+| Production deployment | **Not part of this phase.** No deploy, no production DB/env/email/WhatsApp/payment changes | Branch/PR only |
+
+The Zod advisory (GHSA-mrhx-c7xc-m3w5) was resolved by migrating `zod` to 4.6.7 with schema regression tests in `tests/zod-schemas.test.ts`. Next 14 → 16 migration required async `cookies()` and async dynamic route `params`; App Router routes, API behavior, auth, SQLite/PostgreSQL adapters, business-hour/timezone logic, booking transactions, conversations and UI behavior were preserved.
+
+**Production readiness:** this phase improves the engineering foundation only. It does **not** declare the product production-ready: real customer traffic still requires pilot validation, channel delivery configuration, domain/email setup, and reviewed deployment.
 
 ---
 

@@ -5,11 +5,12 @@ import { nowIso } from '@/lib/ids';
 
 const STATUSES = ['New', 'Contacted', 'Qualified', 'Appointment Booked', 'Completed', 'Won', 'Lost', 'No Response'];
 
-export const PATCH = guard(async (req: NextRequest, { params }: { params: { id: string } }) => {
+export const PATCH = guard(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   const { error, businessId } = await requireBusiness(req);
   if (error || !businessId) return error;
+  const { id } = await params;
   const body = await req.json().catch(() => ({}));
-  const lead = await get<{ id: string }>(`SELECT id FROM leads WHERE id=? AND business_id=?`, params.id, businessId);
+  const lead = await get<{ id: string }>(`SELECT id FROM leads WHERE id=? AND business_id=?`, id, businessId);
   if (!lead) return json({ error: 'Lead not found' }, 404);
   const updates: string[] = [];
   const vals: unknown[] = [];
@@ -25,8 +26,8 @@ export const PATCH = guard(async (req: NextRequest, { params }: { params: { id: 
   }
   if (!updates.length) return json({ error: 'Nothing to update' }, 400);
   updates.push('last_interaction_at=?');
-  vals.push(nowIso(), params.id, businessId);
+  vals.push(nowIso(), id, businessId);
   await run(`UPDATE leads SET ${updates.join(', ')} WHERE id=? AND business_id=?`, ...vals);
-  await run(`INSERT INTO audit_logs (id, business_id, action, detail) VALUES (?, ?, ?, ?)`, `aud_${Date.now().toString(36)}`, businessId, 'lead.update', params.id);
+  await run(`INSERT INTO audit_logs (id, business_id, action, detail) VALUES (?, ?, ?, ?)`, `aud_${Date.now().toString(36)}`, businessId, 'lead.update', id);
   return json({ ok: true });
 });

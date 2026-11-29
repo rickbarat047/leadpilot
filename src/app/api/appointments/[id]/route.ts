@@ -3,13 +3,14 @@ import { requireBusiness, json, guard } from '@/lib/api';
 import { get, run } from '@/lib/db';
 import { validateAppointmentPatch } from '@/lib/appointment-patch';
 
-export const PATCH = guard(async (req: NextRequest, { params }: { params: { id: string } }) => {
+export const PATCH = guard(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   const { error, businessId } = await requireBusiness(req);
   if (error || !businessId) return error;
+  const { id } = await params;
   const body = await req.json().catch(() => ({}));
   const ap = await get<{ id: string; status: string }>(
     `SELECT id, status FROM appointments WHERE id=? AND business_id=?`,
-    params.id,
+    id,
     businessId,
   );
   if (!ap) return json({ error: 'Not found' }, 404);
@@ -21,7 +22,7 @@ export const PATCH = guard(async (req: NextRequest, { params }: { params: { id: 
     return json({ error: decision.reason }, decision.http);
   }
   if (decision.status) {
-    await run(`UPDATE appointments SET status=? WHERE id=? AND business_id=?`, decision.status, params.id, businessId);
+    await run(`UPDATE appointments SET status=? WHERE id=? AND business_id=?`, decision.status, id, businessId);
   }
   return json({ ok: true });
 });

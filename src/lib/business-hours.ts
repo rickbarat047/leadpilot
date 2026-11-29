@@ -36,29 +36,29 @@ export const dayHoursSchema = z.object({
   end: z.string().regex(TIME_RE).optional(),
 }).superRefine((day, ctx) => {
   if (day.open && (!day.start || !day.end)) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Opening and closing times are required for an open day' });
+    ctx.addIssue({ code: 'custom', message: 'Opening and closing times are required for an open day' });
   }
   if (!day.open && (day.start || day.end)) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'A closed day must not have times' });
+    ctx.addIssue({ code: 'custom', message: 'A closed day must not have times' });
   }
   if (day.start && day.end && hhmm(day.end) <= hhmm(day.start)) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Closing time must be later than opening time' });
+    ctx.addIssue({ code: 'custom', message: 'Closing time must be later than opening time' });
   }
 });
 
 export const businessHoursSchema = z.object({
   version: z.literal(1),
-  timezone: z.string().refine(isValidTimeZone, 'Unknown timezone'),
+  timezone: z.string().refine(isValidTimeZone, { message: 'Unknown timezone' }),
   status: z.enum(['configured', 'needs-configuration']),
   legacySummary: z.string().max(20000).optional(),
   days: z.record(z.enum(WEEKDAYS), dayHoursSchema),
 }).superRefine((hours, ctx) => {
   const openDays = Object.values(hours.days).filter((d) => d.open).length;
   if (hours.status === 'configured' && openDays === 0) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'At least one day must be open' });
+    ctx.addIssue({ code: 'custom', message: 'At least one day must be open' });
   }
   if (hours.status === 'needs-configuration' && openDays > 0) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Open days require status configured' });
+    ctx.addIssue({ code: 'custom', message: 'Open days require status configured' });
   }
 });
 
