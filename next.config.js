@@ -1,9 +1,5 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  experimental: {
-    // Enables src/instrumentation.ts (register + onRequestError) on Next 14.2
-    instrumentationHook: true,
-  },
   async headers() {
     return [
       {
