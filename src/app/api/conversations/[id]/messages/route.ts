@@ -77,19 +77,21 @@ async function offerSlots(businessId: string, lead: LeadRow | null, note: string
   return { body: `${note}\n${formatSlotOffers(offer)}\nReply with 1, 2 or 3 to confirm.`, meta: JSON.stringify(offer) };
 }
 
-export const GET = guard(async (req: NextRequest, { params }: { params: { id: string } }) => {
+export const GET = guard(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   const { error, businessId } = await requireBusiness(req);
   if (error || !businessId) return error;
-  const conv = await get(`SELECT c.id, c.lead_id, c.status, l.name AS lead_name, l.service FROM conversations c JOIN leads l ON l.id=c.lead_id WHERE c.id=? AND c.business_id=?`, params.id, businessId);
+  const { id } = await params;
+  const conv = await get(`SELECT c.id, c.lead_id, c.status, l.name AS lead_name, l.service FROM conversations c JOIN leads l ON l.id=c.lead_id WHERE c.id=? AND c.business_id=?`, id, businessId);
   if (!conv) return json({ error: 'Not found' }, 404);
-  const messages = await all(`SELECT id, sender, body, meta_json, created_at FROM messages WHERE conversation_id=? ORDER BY created_at ASC LIMIT 200`, params.id);
+  const messages = await all(`SELECT id, sender, body, meta_json, created_at FROM messages WHERE conversation_id=? ORDER BY created_at ASC LIMIT 200`, id);
   return json({ conversation: conv, messages });
 });
 
-export const POST = guard(async (req: NextRequest, { params }: { params: { id: string } }) => {
+export const POST = guard(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   const { error, businessId } = await requireBusiness(req);
   if (error || !businessId) return error;
-  const conv = await get<{ id: string; lead_id: string; status: string }>(`SELECT id, lead_id, status FROM conversations WHERE id=? AND business_id=?`, params.id, businessId);
+  const { id } = await params;
+  const conv = await get<{ id: string; lead_id: string; status: string }>(`SELECT id, lead_id, status FROM conversations WHERE id=? AND business_id=?`, id, businessId);
   if (!conv) return json({ error: 'Conversation not found' }, 404);
   const body = await req.json().catch(() => ({}));
   const parsed = messageSchema.safeParse(body);
@@ -197,13 +199,14 @@ export const POST = guard(async (req: NextRequest, { params }: { params: { id: s
   return json({ ok: true });
 });
 
-export const PATCH = guard(async (req: NextRequest, { params }: { params: { id: string } }) => {
+export const PATCH = guard(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   const { error, businessId } = await requireBusiness(req);
   if (error || !businessId) return error;
+  const { id } = await params;
   const body = await req.json().catch(() => ({}));
-  const conv = await get(`SELECT id FROM conversations WHERE id=? AND business_id=?`, params.id, businessId);
+  const conv = await get(`SELECT id FROM conversations WHERE id=? AND business_id=?`, id, businessId);
   if (!conv) return json({ error: 'Not found' }, 404);
   const status = body.paused === true ? 'paused' : body.closed === true ? 'closed' : 'ai';
-  await run(`UPDATE conversations SET status=? WHERE id=?`, status, params.id);
+  await run(`UPDATE conversations SET status=? WHERE id=?`, status, id);
   return json({ ok: true, status });
 });

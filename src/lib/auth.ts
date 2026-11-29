@@ -27,7 +27,7 @@ export async function signSession(u: SessionUser): Promise<string> {
 
 export async function readSession(): Promise<SessionUser | null> {
   try {
-    const c = cookies().get(COOKIE)?.value;
+    const c = (await cookies()).get(COOKIE)?.value;
     if (!c) return null;
     const { payload } = await jose.jwtVerify(c, secret());
     return payload as unknown as SessionUser;
@@ -37,14 +37,14 @@ export async function readSession(): Promise<SessionUser | null> {
 }
 
 export async function setSessionCookie(token: string): Promise<void> {
-  cookies().set(COOKIE, token, {
+  (await cookies()).set(COOKIE, token, {
     httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production',
     path: '/', maxAge: 60 * 60 * 24 * 14,
   });
 }
 
 export async function clearSessionCookie(): Promise<void> {
-  cookies().set(COOKIE, '', { httpOnly: true, path: '/', maxAge: 0 });
+  (await cookies()).set(COOKIE, '', { httpOnly: true, path: '/', maxAge: 0 });
 }
 
 /** Resolve caller's business (first membership). Admin without business → null. */
